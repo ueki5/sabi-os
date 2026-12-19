@@ -1,0 +1,22 @@
+[package]
+name = "sabi-os"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# no_std / no_main なので標準のテストハーネスは使えない。検証は scripts/test-qemu.sh で行う
+[[bin]]
+name = "sabi-os"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+# 描画の後にわざとパニックする（scripts/test-qemu.sh がパニック処理の検証に使う）
+panic-test = []
+
+[dependencies]
+# パニック処理とログは自作するので、uefi 側の補助機能は有効にしない
+uefi = { version = "0.42.0", default-features = false }
+font8x8 = { version = "0.3.1", default-features = false }

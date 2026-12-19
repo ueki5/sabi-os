@@ -1,0 +1,73 @@
+#![no_std]
+#![no_main]
+
+mod framebuffer;
+mod serial;
+
+use core::arch::asm;
+use core::panic::PanicInfo;
+
+use framebuffer::{Color, FrameBuffer};
+use uefi::boot;
+use uefi::prelude::*;
+use uefi::proto::console::gop::GraphicsOutput;
+
+// 色と座標は scripts/test-qemu.sh でも照合しているので、変えるときは両方直す
+const BACKGROUND: Color = Color::new(0x1e, 0x2a, 0x3a);
+const FOREGROUND: Color = Color::new(0xf0, 0xf0, 0xf0);
+const RED: Color = Color::new(0xe0, 0x40, 0x40);
+const GREEN: Color = Color::new(0x40, 0xc0, 0x60);
+const BLUE: Color = Color::new(0x40, 0x80, 0xe0);
+
+#[entry]
+fn efi_main() -> Status {
+    serial::init();
+
+    let mut fb = open_framebuffer();
+
+    // SAFETY: GOP は open_framebuffer の中で閉じてあり、ブートサービスへの参照は残っていない。
+    // これ以降はブートサービス（UEFI のコンソール出力やメモリ確保）を使わない。
+    let _memory_map = unsafe { boot::exit_boot_services(None) };
+
+    kernel_main(&mut fb)
+}
+
+/// GOP の現在のモードから、ブートサービス終了後も使えるフレームバッファの情報を取り出す。
+fn open_framebuffer() -> FrameBuffer {
+    let handle = boot::get_handle_for_protocol::<GraphicsOutput>().expect("GOP が見つからない");
+    let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle).expect("GOP を開けない");
+    FrameBuffer::from_gop(&mut gop)
+}
+
+/// UEFI から独立した後の処理。
+fn kernel_main(fb: &mut FrameBuffer) -> ! {
+    fb.clear(BACKGROUND);
+    fb.fill_rect(40, 40, 40, 40, RED);
+    fb.fill_rect(100, 40, 40, 40, GREEN);
+    fb.fill_rect(160, 40, 40, 40, BLUE);
+    fb.draw_text(40, 110, "Hello, sabi-os!", FOREGROUND, 3);
+
+    serial_println!("framebuffer: {}x{}", fb.width(), fb.height());
+    // scripts/test-qemu.sh がこの行を待つ
+    serial_println!("boot ok");
+
+    if cfg!(feature = "panic-test") {
+        panic!("panic-test");
+    }
+    halt()
+}
+
+/// 割り込みを止めて CPU を休ませ続ける。
+fn halt() -> ! {
+    loop {
+        // SAFETY: 停止するだけで、メモリには触れない。
+        // 自前の IDT がまだ無いので、割り込みは禁止しておく。
+        unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
+    }
+}
+
+#[panic_handler]
+fn panic(info: &PanicInfo) -> ! {
+    serial_println!("{info}");
+    halt()
+}

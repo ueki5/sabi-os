@@ -1,0 +1,6 @@
+[build]
+target = "x86_64-unknown-uefi"
+
+# cargo run で QEMU を起動する
+[target.x86_64-unknown-uefi]
+runner = "scripts/run-qemu.sh"
