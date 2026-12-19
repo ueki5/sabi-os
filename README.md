@@ -26,3 +26,7 @@ cargo fmt --check && cargo clippy -- -D warnings
 - `src/serial.rs`：COM1 への出力
 - `scripts/run-qemu.sh`：QEMU の起動（`cargo run` の runner）
 - `scripts/test-qemu.sh`：自動検証。ログと画面は `target/qemu-test/` に残る
+
+## ドキュメント
+
+設計の記録とロードマップは [docs/](docs/README.md) にある。
