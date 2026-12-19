@@ -2,11 +2,38 @@
 
 Rust で作る自作 OS。今は UEFI から起動し、ブートサービスを終了したあと、画面とシリアルに出力して停止するところまでできる。
 
-## 環境
+## セットアップ
 
-- Rust：rustup で管理する。版・ターゲット・部品は `rust-toolchain.toml` に書いてある
-- QEMU と OVMF：`flake.nix` の devShell で入れる。初回だけ `direnv allow` を実行する（direnv を使わないときは `nix develop`）
-- リンカー：proc-macro のビルドにホストの gcc を使う
+### 先に必要なもの
+
+| もの | 用途 |
+|---|---|
+| Nix（flakes を有効にする） | QEMU と OVMF を `flake.nix` の devShell で入れる |
+| direnv と nix-direnv | フォルダに入ると devShell を読み込む（使わないときは `nix develop`） |
+| rustup | `rust-toolchain.toml` に書いた版・ターゲット・部品を、初回のビルド時に自動で入れる |
+| gcc | proc-macro のビルドに使うリンカー |
+| python3 | `scripts/test-qemu.sh` が画面の照合に使う |
+
+dotfiles を使うPCでは、Nix を入れたあと、`hm-mgr switch` で direnv が、`dev-setup` で rustup と gcc が入る。
+
+### clone から起動確認まで
+
+```bash
+git clone git@github.com:ueki5/sabi-os.git
+cd sabi-os
+direnv allow            # 初回だけ。QEMU と OVMF が入る
+scripts/test-qemu.sh    # 初回は Rust も入る。「すべて成功」と出れば準備完了
+```
+
+初回は、展開後の大きさで QEMU に約 1.5GB、Rust に約 1.6GB を使う。
+
+### KVM
+
+`/dev/kvm` を読み書きできないときは、TCG（ソフトウェア実行）に切り替わって遅くなる。KVM を使うには、ユーザーを `kvm` グループに加えてログインし直す。
+
+```bash
+sudo usermod -aG kvm $USER
+```
 
 ## 使い方
 
