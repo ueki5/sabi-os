@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU を画面なしで起動し、起動・GDT・描画・パニック処理を確かめる。
+# QEMU を画面なしで起動し、起動・GDT・描画・パニック処理・CPU 例外の表示を確かめる。
 # 結果のログと画面は target/qemu-test/ に残る。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,6 +48,20 @@ finish() {
   exec 3>&-
 }
 
+# finish_halted: 再起動せず、CPU が hlt で停止していることを確かめて終わらせる
+finish_halted() {
+  # 再起動すると -no-reboot で QEMU が終了するので、生き続けていれば停止できている
+  sleep 2
+  kill -0 "$qemu_pid" 2>/dev/null || fail "停止せずに再起動した"
+  finish "info registers"
+  grep -q "HLT=1" "$dir/qemu.log" || fail "CPU が停止していない"
+}
+
+# expect <文字列>: シリアルにその文字列が出ていることを確かめる
+expect() {
+  grep -qF "$1" "$dir/serial.log" || fail "シリアルに「$1」が出ていない"
+}
+
 echo "== 起動と描画"
 cargo build
 boot normal "boot ok"
@@ -94,13 +108,31 @@ PY
 echo "== パニック処理"
 cargo build --features panic-test
 boot panic "panic-test"
-# 再起動すると -no-reboot で QEMU が終了するので、生き続けていれば停止できている
-sleep 2
-kill -0 "$qemu_pid" 2>/dev/null || fail "パニック後に再起動した"
-finish "info registers"
-grep -q "HLT=1" "$dir/qemu.log" || fail "パニック後に CPU が停止していない"
+finish_halted
 grep "panicked" "$dir/serial.log"
 
-# target に panic-test 版を残さない
+echo "== CPU 例外（未定義命令）"
+cargo build --features ud-test
+boot ud "rflags:"
+finish_halted
+expect "exception: #UD 未定義命令 (vector 6)"
+expect "error code: 0x0"
+# 例外の前に出した ud2 のアドレスと、表示された RIP が一致する
+address=$(sed -n 's/^ud2: \(0x[0-9a-f]*\).*/\1/p' "$dir/serial.log")
+[ -n "$address" ] || fail "ud2 のアドレスが出ていない"
+expect "rip:        $address  cs: 0x8"
+grep "exception" "$dir/serial.log"
+
+echo "== CPU 例外（ページフォルト）"
+cargo build --features pf-test
+boot pf "rflags:"
+finish_halted
+expect "exception: #PF ページフォルト (vector 14)"
+expect "error code: 0x2"
+# src/main.rs で書き込むアドレスと揃える
+expect "address:    0xffff8000deadb000"
+grep "exception" "$dir/serial.log"
+
+# target に検証用の機能を有効にした版を残さない
 cargo build --quiet
 echo "すべて成功"

@@ -3,9 +3,10 @@
 
 mod framebuffer;
 mod gdt;
+mod interrupts;
 mod serial;
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 use core::panic::PanicInfo;
 
 use framebuffer::{Color, FrameBuffer};
@@ -43,6 +44,7 @@ fn open_framebuffer() -> FrameBuffer {
 /// UEFI から独立した後の処理。
 fn kernel_main(fb: &mut FrameBuffer) -> ! {
     gdt::init();
+    interrupts::init();
 
     fb.clear(BACKGROUND);
     fb.fill_rect(40, 40, 40, 40, RED);
@@ -57,14 +59,28 @@ fn kernel_main(fb: &mut FrameBuffer) -> ! {
     if cfg!(feature = "panic-test") {
         panic!("panic-test");
     }
+    if cfg!(feature = "ud-test") {
+        serial_println!("ud2: {:#018x}", undefined_instruction as *const () as usize);
+        undefined_instruction();
+    }
+    if cfg!(feature = "pf-test") {
+        // SAFETY: 何も割り当てられていないアドレスなので、書き込まれずにページフォルトになる。
+        unsafe { (0xffff_8000_dead_b000 as *mut u8).write_volatile(0) };
+    }
     halt()
+}
+
+/// わざと未定義命令の例外を起こす（検証用）。関数のアドレスが `ud2` のアドレスになる。
+#[unsafe(naked)]
+extern "C" fn undefined_instruction() -> ! {
+    naked_asm!("ud2")
 }
 
 /// 割り込みを止めて CPU を休ませ続ける。
 fn halt() -> ! {
     loop {
         // SAFETY: 停止するだけで、メモリには触れない。
-        // 自前の IDT がまだ無いので、割り込みは禁止しておく。
+        // 割り込みの処理はまだ登録していないので、割り込みは禁止しておく。
         unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
     }
 }

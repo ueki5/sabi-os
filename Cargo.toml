@@ -15,6 +15,9 @@ bench = false
 [features]
 # 描画の後にわざとパニックする（scripts/test-qemu.sh がパニック処理の検証に使う）
 panic-test = []
+# 描画の後にわざと CPU 例外を起こす（ud: 未定義命令、pf: ページフォルト）
+ud-test = []
+pf-test = []
 
 [dependencies]
 # パニック処理とログは自作するので、uefi 側の補助機能は有効にしない

@@ -40,7 +40,7 @@ sudo usermod -aG kvm $USER
 ```bash
 cargo run                # ビルドして QEMU で起動する（シリアル出力は端末に出る）
 cargo run -- -display none -serial stdio   # 画面なし。「--」の後は QEMU の引数
-scripts/test-qemu.sh     # 起動・GDT・描画・パニック処理の自動検証
+scripts/test-qemu.sh     # 起動・GDT・描画・パニック処理・CPU 例外の表示の自動検証
 cargo fmt --check && cargo clippy -- -D warnings
 ```
 
@@ -50,6 +50,7 @@ cargo fmt --check && cargo clippy -- -D warnings
 
 - `src/main.rs`：エントリ、`ExitBootServices`、パニック処理
 - `src/gdt.rs`：自前の GDT への切り替え
+- `src/interrupts.rs`：自前の IDT と CPU 例外の表示
 - `src/framebuffer.rs`：点・矩形・文字の描画
 - `src/serial.rs`：COM1 への出力
 - `scripts/run-qemu.sh`：QEMU の起動（`cargo run` の runner）

@@ -16,7 +16,7 @@ cargo run                                          # QEMU のウィンドウで�
 scripts/test-qemu.sh                               # 画面なしの自動検証（ログと画面は target/qemu-test/ に残る）
 cargo fmt --check                                  # 整形の確認
 cargo clippy -- -D warnings                        # 静的検査
-cargo clippy --features panic-test -- -D warnings  # 静的検査（検証用の機能を有効にした版）
+cargo clippy --all-features -- -D warnings         # 静的検査（検証用の機能をすべて有効にした版）
 ```
 
 ## 作業の進め方
