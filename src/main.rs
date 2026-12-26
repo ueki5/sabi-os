@@ -2,6 +2,7 @@
 #![no_main]
 
 mod framebuffer;
+mod gdt;
 mod serial;
 
 use core::arch::asm;
@@ -41,6 +42,8 @@ fn open_framebuffer() -> FrameBuffer {
 
 /// UEFI から独立した後の処理。
 fn kernel_main(fb: &mut FrameBuffer) -> ! {
+    gdt::init();
+
     fb.clear(BACKGROUND);
     fb.fill_rect(40, 40, 40, 40, RED);
     fb.fill_rect(100, 40, 40, 40, GREEN);
