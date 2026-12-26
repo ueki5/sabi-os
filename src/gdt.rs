@@ -2,7 +2,7 @@
 
 use core::arch::asm;
 
-const KERNEL_CODE: u16 = 0x08;
+pub const KERNEL_CODE: u16 = 0x08;
 const KERNEL_DATA: u16 = 0x10;
 
 /// 並びは上のセレクタ（8 × 添字）と揃える。
@@ -23,7 +23,7 @@ struct GdtPointer {
 /// 自前の GDT に切り替え、セグメントレジスタを入れ直す。割り込みは禁止したままにする。
 ///
 /// UEFI の IDT は UEFI の GDT のセレクタを指しているので、これ以降、
-/// 自前の IDT に切り替えるまで CPU 例外は処理できない。
+/// `interrupts::init` で自前の IDT に切り替えるまで CPU 例外は処理できない。
 pub fn init() {
     let pointer = GdtPointer {
         limit: (size_of_val(&GDT) - 1) as u16,
