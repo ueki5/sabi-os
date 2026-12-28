@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU を画面なしで起動し、起動・GDT・描画・パニック処理・CPU 例外の表示を確かめる。
+# QEMU を画面なしで起動し、起動・GDT と TSS・描画・パニック処理・CPU 例外の表示を確かめる。
 # 結果のログと画面は target/qemu-test/ に残る。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -68,10 +68,10 @@ boot normal "boot ok"
 finish "screendump $dir/screen.ppm" "info registers"
 # セレクタと GDT の大きさは src/gdt.rs と揃える
 for want in "CS =0008" "DS =0010" "ES =0010" "SS =0010" "FS =0000" "GS =0000" \
-  "GDT= *[0-9a-f]* 00000017"; do
-  grep -q "^$want" "$dir/qemu.log" || fail "GDT が切り替わっていない（$want にならない）"
+  "GDT= *[0-9a-f]* 00000027" "TR =0018"; do
+  grep -q "^$want" "$dir/qemu.log" || fail "GDT か TSS が切り替わっていない（$want にならない）"
 done
-echo "GDT: OK"
+echo "GDT と TSS: OK"
 python3 - "$dir/screen.ppm" <<'PY' || fail "画面が期待と違う"
 import sys
 
@@ -131,6 +131,17 @@ expect "exception: #PF ページフォルト (vector 14)"
 expect "error code: 0x2"
 # src/main.rs で書き込むアドレスと揃える
 expect "address:    0xffff8000deadb000"
+grep "exception" "$dir/serial.log"
+
+echo "== CPU 例外（ダブルフォルト）"
+cargo build --features df-test
+boot df "rflags:"
+finish_halted
+expect "exception: #DF ダブルフォルト (vector 8)"
+expect "error code: 0x0"
+# src/main.rs で RSP に入れるアドレスと、push が書き込む8バイト下のアドレス
+expect "rsp:        0xffff8000deadb000"
+expect "address:    0xffff8000deadaff8"
 grep "exception" "$dir/serial.log"
 
 # target に検証用の機能を有効にした版を残さない
