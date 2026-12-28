@@ -51,13 +51,14 @@ cargo clippy --all-features -- -D warnings         # 静的検査（検証用の
 - Rust は stable の 1.95.0 に固定する（`rust-toolchain.toml`）。nightly の機能は使わない。必要になったら、先に stable での代替を検討してユーザーに相談する
 - QEMU と OVMF は `flake.nix` の devShell で入れる。apt や `~/dotfiles` には追加しない
 - crate は必要になった step で追加する。短く書けるものは自作する
-- `ExitBootServices` の後は、UEFI のブートサービス（コンソール出力、メモリ確保など）を使わない。出力は `serial_println!` と `FrameBuffer` で行う
+- `ExitBootServices` の後は、UEFI のブートサービス（コンソール出力、メモリ確保など）を使わない。出力は `println!`（画面とシリアル）で行い、画面の準備の前は `serial_println!` を使う
 - 異常が起きたら、原因をシリアルに出して停止する。黙って止まったり再起動したりしないようにする
 
 ## コーディング・検証の規約
 
 - コメントは日本語で書く
 - `unsafe` には、安全である理由を `SAFETY:` コメントで書く
-- 画面の色と座標は `scripts/test-qemu.sh` でも照合している。`src/main.rs` の描画を変えたら両方直す
+- 画面に出るメッセージは英語（ASCII）で書く。フォントに漢字が無いため
+- 画面の色と座標は `scripts/check-screen.py` でも照合している。`src/main.rs` の描画や `src/console.rs` の文字の大きさと位置を変えたら両方直す
 - `scripts/run-qemu.sh` の `kernel-irqchip=split` を外さない（理由は `docs/step000.md` の 1.4）
 - flake は git の管理下のファイルしか見ない。flake から参照するファイルを増やしたら、先に `git add` する

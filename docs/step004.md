@@ -93,6 +93,7 @@ exception: #PF page fault (vector 14)
 | `src/interrupts.rs` | 例外の名前を英語にする。内容をシリアルと画面に順に出す |
 | `src/main.rs` | 画面の準備を呼び、`println!` を使う。パニックを画面にも出す。検証用の `scroll-test` を加える |
 | `Cargo.toml` | `scroll-test` の機能を加える |
+| `scripts/check-screen.py`（新規） | 保存した画面の色を照合し、フォントの形と比べて文字を読み取る。`test-qemu.sh` から呼ぶ |
 | `scripts/test-qemu.sh` | 画面の文字の照合を加える |
 
 ### 文字の扱い
