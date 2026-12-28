@@ -7,6 +7,7 @@ use crate::{gdt, halt, serial_println};
 
 /// CPU 例外の数（番号 0〜31）。割り込みに使う 32 以降はまだ登録しない。
 const EXCEPTIONS: usize = 32;
+const DOUBLE_FAULT: u64 = 8;
 const PAGE_FAULT: u64 = 14;
 
 const NAMES: [&str; EXCEPTIONS] = [
@@ -78,7 +79,7 @@ impl Gate {
         Self {
             offset_low: address as u16,
             selector: gdt::KERNEL_CODE,
-            ist: 0,           // スタックを切り替えない
+            ist: 0,           // スタックを切り替えない（ダブルフォルトだけ init で変える）
             attributes: 0x8e, // 有効、DPL 0、割り込みゲート
             offset_middle: (address >> 16) as u16,
             offset_high: (address >> 32) as u32,
@@ -113,14 +114,18 @@ pub fn init() {
         0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
         16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
     ];
+    let mut gates = entries.map(Gate::new);
+    // スタックが壊れていても処理に入れるように、専用のスタックに切り替える
+    gates[DOUBLE_FAULT as usize].ist = gdt::DOUBLE_FAULT_IST;
     let pointer = IdtPointer {
         limit: (size_of::<Idt>() - 1) as u16,
         base: IDT.0.get().cast(),
     };
     // SAFETY: IDT は 'static で、ここ以外に書き込む場所は無い（Sync の説明を参照）。
     // 各項目は、下の入口の関数と、自前の GDT のコードセグメントを指す。
+    // IST の指すスタックは gdt::init で登録してある。
     unsafe {
-        IDT.0.get().write(entries.map(Gate::new));
+        IDT.0.get().write(gates);
         asm!("lidt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
     }
 }
@@ -173,7 +178,8 @@ extern "win64" fn handle_exception(frame: &ExceptionFrame) -> ! {
     let vector = frame.vector;
     serial_println!("exception: {} (vector {vector})", NAMES[vector as usize]);
     serial_println!("  error code: {:#x}", frame.error_code);
-    if vector == PAGE_FAULT {
+    // ダブルフォルトでは、元の原因がページフォルトのときだけ意味のある値になる
+    if matches!(vector, PAGE_FAULT | DOUBLE_FAULT) {
         let address: u64;
         // SAFETY: CR2 を読むだけで、メモリには触れない。
         unsafe { asm!("mov {}, cr2", out(reg) address, options(nomem, nostack, preserves_flags)) };

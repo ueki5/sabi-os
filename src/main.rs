@@ -67,6 +67,13 @@ fn kernel_main(fb: &mut FrameBuffer) -> ! {
         // SAFETY: 何も割り当てられていないアドレスなので、書き込まれずにページフォルトになる。
         unsafe { (0xffff_8000_dead_b000 as *mut u8).write_volatile(0) };
     }
+    if cfg!(feature = "df-test") {
+        // SAFETY: スタックを何も割り当てられていないアドレスに変えるので、push は書き込まれずに
+        // ページフォルトになり、その情報も積めずにダブルフォルトになる。元の処理には戻らない。
+        unsafe {
+            asm!("mov rsp, {}", "push 0", "ud2", in(reg) 0xffff_8000_dead_b000_u64, options(noreturn))
+        };
+    }
     halt()
 }
 
