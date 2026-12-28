@@ -3,7 +3,8 @@
 use font8x8::legacy::BASIC_LEGACY;
 use uefi::proto::console::gop::{GraphicsOutput, PixelFormat};
 
-const GLYPH_SIZE: usize = 8;
+/// フォントの1文字の縦横の画素数。
+pub const GLYPH_SIZE: usize = 8;
 
 #[derive(Clone, Copy)]
 pub struct Color {
@@ -73,21 +74,21 @@ impl FrameBuffer {
         }
     }
 
-    /// ASCII の文字列を、8x8 のフォントを `scale` 倍にして描く。ASCII 以外は `?` にする。
+    /// 文字列を横1行に描く。文字の扱いは `draw_char` と同じ。
     pub fn draw_text(&mut self, x: usize, y: usize, text: &str, color: Color, scale: usize) {
         for (i, c) in text.chars().enumerate() {
-            let code = if c.is_ascii() {
-                c as usize
-            } else {
-                b'?' as usize
-            };
-            let left = x + i * GLYPH_SIZE * scale;
-            for (row, bits) in BASIC_LEGACY[code].iter().enumerate() {
-                for col in 0..GLYPH_SIZE {
-                    // 最下位ビットが左端
-                    if bits & (1 << col) != 0 {
-                        self.fill_rect(left + col * scale, y + row * scale, scale, scale, color);
-                    }
+            self.draw_char(x + i * GLYPH_SIZE * scale, y, c, color, scale);
+        }
+    }
+
+    /// 1文字を、8x8 のフォントを `scale` 倍にして描く。ASCII 以外は `?` にする。背景は塗らない。
+    pub fn draw_char(&mut self, x: usize, y: usize, c: char, color: Color, scale: usize) {
+        let code = if c.is_ascii() { c } else { '?' } as usize;
+        for (row, bits) in BASIC_LEGACY[code].iter().enumerate() {
+            for col in 0..GLYPH_SIZE {
+                // 最下位ビットが左端
+                if bits & (1 << col) != 0 {
+                    self.fill_rect(x + col * scale, y + row * scale, scale, scale, color);
                 }
             }
         }

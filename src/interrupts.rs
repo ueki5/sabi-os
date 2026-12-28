@@ -2,47 +2,49 @@
 
 use core::arch::{asm, naked_asm};
 use core::cell::UnsafeCell;
+use core::fmt;
 
-use crate::{gdt, halt, serial_println};
+use crate::{gdt, halt, println};
 
 /// CPU 例外の数（番号 0〜31）。割り込みに使う 32 以降はまだ登録しない。
 const EXCEPTIONS: usize = 32;
 const DOUBLE_FAULT: u64 = 8;
 const PAGE_FAULT: u64 = 14;
 
+/// 画面のフォントに漢字が無いので英語で書く。
 const NAMES: [&str; EXCEPTIONS] = [
-    "#DE 除算エラー",
-    "#DB デバッグ",
+    "#DE divide error",
+    "#DB debug",
     "NMI",
-    "#BP ブレークポイント",
-    "#OF オーバーフロー",
-    "#BR 範囲外",
-    "#UD 未定義命令",
-    "#NM FPU 使用不可",
-    "#DF ダブルフォルト",
-    "予約",
-    "#TS 無効な TSS",
-    "#NP セグメント不在",
-    "#SS スタックセグメントフォルト",
-    "#GP 一般保護例外",
-    "#PF ページフォルト",
-    "予約",
-    "#MF x87 浮動小数点例外",
-    "#AC アラインメントチェック",
-    "#MC マシンチェック",
-    "#XM SIMD 浮動小数点例外",
-    "#VE 仮想化例外",
-    "#CP 制御保護例外",
-    "予約",
-    "予約",
-    "予約",
-    "予約",
-    "予約",
-    "予約",
-    "#HV ハイパーバイザー注入例外",
-    "#VC VMM 通信例外",
-    "#SX セキュリティ例外",
-    "予約",
+    "#BP breakpoint",
+    "#OF overflow",
+    "#BR bound range exceeded",
+    "#UD invalid opcode",
+    "#NM device not available",
+    "#DF double fault",
+    "reserved",
+    "#TS invalid TSS",
+    "#NP segment not present",
+    "#SS stack-segment fault",
+    "#GP general protection fault",
+    "#PF page fault",
+    "reserved",
+    "#MF x87 floating-point exception",
+    "#AC alignment check",
+    "#MC machine check",
+    "#XM SIMD floating-point exception",
+    "#VE virtualization exception",
+    "#CP control protection exception",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "#HV hypervisor injection exception",
+    "#VC VMM communication exception",
+    "#SX security exception",
+    "reserved",
 ];
 
 /// CPU がエラーコードも積む例外か。
@@ -173,21 +175,39 @@ extern "C" fn common_entry() {
     )
 }
 
-/// 例外の内容をシリアルに出して停止する。
+/// 表示する例外の内容。
+struct Report<'a> {
+    frame: &'a ExceptionFrame,
+    /// アクセスしたアドレス（CR2）。意味のある値になり得る例外のときだけ入れる。
+    address: Option<u64>,
+}
+
+impl fmt::Display for Report<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let frame = self.frame;
+        let name = NAMES[frame.vector as usize];
+        writeln!(f, "exception: {name} (vector {})", frame.vector)?;
+        writeln!(f, "  error code: {:#x}", frame.error_code)?;
+        if let Some(address) = self.address {
+            writeln!(f, "  address:    {address:#018x}")?;
+        }
+        writeln!(f, "  rip:        {:#018x}  cs: {:#x}", frame.rip, frame.cs)?;
+        writeln!(f, "  rsp:        {:#018x}  ss: {:#x}", frame.rsp, frame.ss)?;
+        // scripts/test-qemu.sh がこの行を待つ
+        write!(f, "  rflags:     {:#x}", frame.rflags)
+    }
+}
+
+/// 例外の内容をシリアルと画面に出して停止する。
 extern "win64" fn handle_exception(frame: &ExceptionFrame) -> ! {
-    let vector = frame.vector;
-    serial_println!("exception: {} (vector {vector})", NAMES[vector as usize]);
-    serial_println!("  error code: {:#x}", frame.error_code);
     // ダブルフォルトでは、元の原因がページフォルトのときだけ意味のある値になる
-    if matches!(vector, PAGE_FAULT | DOUBLE_FAULT) {
+    let address = matches!(frame.vector, PAGE_FAULT | DOUBLE_FAULT).then(|| {
         let address: u64;
         // SAFETY: CR2 を読むだけで、メモリには触れない。
         unsafe { asm!("mov {}, cr2", out(reg) address, options(nomem, nostack, preserves_flags)) };
-        serial_println!("  address:    {address:#018x}");
-    }
-    serial_println!("  rip:        {:#018x}  cs: {:#x}", frame.rip, frame.cs);
-    serial_println!("  rsp:        {:#018x}  ss: {:#x}", frame.rsp, frame.ss);
-    // scripts/test-qemu.sh がこの行を待つ
-    serial_println!("  rflags:     {:#x}", frame.rflags);
+        address
+    });
+    // 1回の println! にまとめ、画面に出す前にすべての行をシリアルに出す
+    println!("{}", Report { frame, address });
     halt()
 }

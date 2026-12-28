@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod console;
 mod framebuffer;
 mod gdt;
 mod interrupts;
@@ -14,7 +15,7 @@ use uefi::boot;
 use uefi::prelude::*;
 use uefi::proto::console::gop::GraphicsOutput;
 
-// 色と座標は scripts/test-qemu.sh でも照合しているので、変えるときは両方直す
+// 色と座標は scripts/check-screen.py でも照合しているので、変えるときは両方直す
 const BACKGROUND: Color = Color::new(0x1e, 0x2a, 0x3a);
 const FOREGROUND: Color = Color::new(0xf0, 0xf0, 0xf0);
 const RED: Color = Color::new(0xe0, 0x40, 0x40);
@@ -25,13 +26,13 @@ const BLUE: Color = Color::new(0x40, 0x80, 0xe0);
 fn efi_main() -> Status {
     serial::init();
 
-    let mut fb = open_framebuffer();
+    let fb = open_framebuffer();
 
     // SAFETY: GOP は open_framebuffer の中で閉じてあり、ブートサービスへの参照は残っていない。
     // これ以降はブートサービス（UEFI のコンソール出力やメモリ確保）を使わない。
     let _memory_map = unsafe { boot::exit_boot_services(None) };
 
-    kernel_main(&mut fb)
+    kernel_main(fb)
 }
 
 /// GOP の現在のモードから、ブートサービス終了後も使えるフレームバッファの情報を取り出す。
@@ -42,7 +43,7 @@ fn open_framebuffer() -> FrameBuffer {
 }
 
 /// UEFI から独立した後の処理。
-fn kernel_main(fb: &mut FrameBuffer) -> ! {
+fn kernel_main(mut fb: FrameBuffer) -> ! {
     gdt::init();
     interrupts::init();
 
@@ -52,15 +53,25 @@ fn kernel_main(fb: &mut FrameBuffer) -> ! {
     fb.fill_rect(160, 40, 40, 40, BLUE);
     fb.draw_text(40, 110, "Hello, sabi-os!", FOREGROUND, 3);
 
-    serial_println!("framebuffer: {}x{}", fb.width(), fb.height());
+    // これ以降の出力は println! で行う。画面に出せるのは ASCII だけなので、英語で書く
+    let (width, height) = (fb.width(), fb.height());
+    console::init(fb, FOREGROUND, BACKGROUND);
+    println!("framebuffer: {width}x{height}");
     // scripts/test-qemu.sh がこの行を待つ
-    serial_println!("boot ok");
+    println!("boot ok");
+
+    if cfg!(feature = "scroll-test") {
+        // 行数と内容は scripts/test-qemu.sh と揃える
+        for i in 0..40 {
+            println!("scroll-test {i}");
+        }
+    }
 
     if cfg!(feature = "panic-test") {
         panic!("panic-test");
     }
     if cfg!(feature = "ud-test") {
-        serial_println!("ud2: {:#018x}", undefined_instruction as *const () as usize);
+        println!("ud2: {:#018x}", undefined_instruction as *const () as usize);
         undefined_instruction();
     }
     if cfg!(feature = "pf-test") {
@@ -94,6 +105,6 @@ fn halt() -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    serial_println!("{info}");
+    println!("{info}");
     halt()
 }
