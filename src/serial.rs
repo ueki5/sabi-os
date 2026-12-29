@@ -1,7 +1,8 @@
 //! COM1 (16550 UART) への出力。UEFI に頼らないので、ブートサービスの終了後やパニック中でも使える。
 
-use core::arch::asm;
 use core::fmt;
+
+use crate::port::{inb, outb};
 
 const COM1: u16 = 0x3f8;
 
@@ -42,24 +43,6 @@ fn write_byte(byte: u8) {
         }
         outb(COM1, byte);
     }
-}
-
-/// # Safety
-/// `port` への書き込みが、メモリ安全性を損なう動作を起こさないこと。
-unsafe fn outb(port: u16, value: u8) {
-    unsafe {
-        asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags))
-    };
-}
-
-/// # Safety
-/// `port` からの読み込みが、メモリ安全性を損なう動作を起こさないこと。
-unsafe fn inb(port: u16) -> u8 {
-    let value: u8;
-    unsafe {
-        asm!("in al, dx", in("dx") port, out("al") value, options(nomem, nostack, preserves_flags))
-    };
-    value
 }
 
 #[macro_export]

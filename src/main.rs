@@ -1,11 +1,14 @@
 #![no_std]
 #![no_main]
 
+mod apic;
 mod console;
 mod framebuffer;
 mod gdt;
 mod interrupts;
+mod port;
 mod serial;
+mod timer;
 
 use core::arch::{asm, naked_asm};
 use core::panic::PanicInfo;
@@ -57,6 +60,8 @@ fn kernel_main(mut fb: FrameBuffer) -> ! {
     let (width, height) = (fb.width(), fb.height());
     console::init(fb, FOREGROUND, BACKGROUND);
     println!("framebuffer: {width}x{height}");
+    let count = apic::init();
+    println!("timer: {} Hz ({count} counts per tick)", timer::HZ);
     // scripts/test-qemu.sh がこの行を待つ
     println!("boot ok");
 
@@ -85,7 +90,20 @@ fn kernel_main(mut fb: FrameBuffer) -> ! {
             asm!("mov rsp, {}", "push 0", "ud2", in(reg) 0xffff_8000_dead_b000_u64, options(noreturn))
         };
     }
-    halt()
+    idle()
+}
+
+/// 割り込みを待ちながら、起動してからの秒数を表示し続ける。
+fn idle() -> ! {
+    loop {
+        let seconds = timer::seconds();
+        console::show_uptime(seconds);
+        if cfg!(feature = "timer-test") {
+            // scripts/test-qemu.sh がこの行の間隔を測る
+            serial_println!("timer-test {seconds}");
+        }
+        interrupts::wait_until(|| timer::seconds() != seconds);
+    }
 }
 
 /// わざと未定義命令の例外を起こす（検証用）。関数のアドレスが `ud2` のアドレスになる。
@@ -94,11 +112,11 @@ extern "C" fn undefined_instruction() -> ! {
     naked_asm!("ud2")
 }
 
-/// 割り込みを止めて CPU を休ませ続ける。
+/// 割り込みを止めて CPU を休ませ続ける。例外やパニックで停止するときに使う。
 fn halt() -> ! {
     loop {
         // SAFETY: 停止するだけで、メモリには触れない。
-        // 割り込みの処理はまだ登録していないので、割り込みは禁止しておく。
+        // 割り込みで処理が再開しないように、割り込みは禁止しておく。
         unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
     }
 }

@@ -16,6 +16,9 @@ const CELL_HEIGHT: usize = GLYPH_SIZE * SCALE + 4;
 const TOP: usize = 160;
 /// 左右の余白。
 const MARGIN: usize = 40;
+/// 右上の、起動してからの秒数を出す場所。
+const UPTIME_COLUMNS: usize = 20;
+const UPTIME_Y: usize = 50;
 
 /// 文字の控えの大きさ。4K の画面（3840x2160）まで収まる。
 const MAX_COLUMNS: usize = 240;
@@ -94,6 +97,36 @@ pub fn print_line(args: fmt::Arguments) {
         // Console の write_str は失敗しない
         let _ = writeln!(console, "{args}");
     });
+}
+
+/// 起動してからの秒数を、画面の右上の決まった位置に出す。シリアルには出さない。
+pub fn show_uptime(seconds: u64) {
+    with_console(|console| {
+        if let Some(screen) = &mut console.screen {
+            let width = UPTIME_COLUMNS * CELL_WIDTH;
+            let x = screen.fb.width().saturating_sub(MARGIN + width);
+            screen
+                .fb
+                .fill_rect(x, UPTIME_Y, width, CELL_HEIGHT, screen.background);
+            // Uptime の write_str は失敗しない
+            let _ = write!(Uptime { screen, x }, "uptime: {seconds} s");
+        }
+    });
+}
+
+/// 秒数を描く位置。
+struct Uptime<'a> {
+    screen: &'a mut Screen,
+    x: usize,
+}
+
+impl fmt::Write for Uptime<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let Screen { fb, foreground, .. } = &mut *self.screen;
+        fb.draw_text(self.x, UPTIME_Y, s, *foreground, SCALE);
+        self.x += s.chars().count() * CELL_WIDTH;
+        Ok(())
+    }
 }
 
 impl fmt::Write for Console {

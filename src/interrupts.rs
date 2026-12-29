@@ -1,13 +1,18 @@
-//! 自前の IDT と、CPU 例外の内容の表示。
+//! 自前の IDT と、CPU 例外の内容の表示、割り込みの入口。
 
 use core::arch::{asm, naked_asm};
 use core::cell::UnsafeCell;
 use core::fmt;
 
-use crate::{gdt, halt, println};
+use crate::{apic, gdt, halt, println, timer};
 
-/// CPU 例外の数（番号 0〜31）。割り込みに使う 32 以降はまだ登録しない。
+/// IDT の項目の数。
+const VECTORS: usize = 256;
+/// CPU 例外の数（番号 0〜31）。32 以降は割り込みに使う。
 const EXCEPTIONS: usize = 32;
+pub const TIMER_VECTOR: u8 = 32;
+/// Local APIC が、取り消された割り込みの代わりに送ってくる番号。
+pub const SPURIOUS_VECTOR: u8 = 255;
 const DOUBLE_FAULT: u64 = 8;
 const PAGE_FAULT: u64 = 14;
 
@@ -90,13 +95,14 @@ impl Gate {
     }
 }
 
-struct Idt(UnsafeCell<[Gate; EXCEPTIONS]>);
+struct Idt(UnsafeCell<[Gate; VECTORS]>);
 
 // SAFETY: 書き込むのは init だけで、そのとき動いている CPU は1つで、割り込みも禁止されている。
 unsafe impl Sync for Idt {}
 
 /// 処理のアドレスは実行時に決まるので、init で埋める。
-static IDT: Idt = Idt(UnsafeCell::new([Gate::EMPTY; EXCEPTIONS]));
+/// 空のままの番号の割り込みが来ると、CPU が #NP の例外を起こす。
+static IDT: Idt = Idt(UnsafeCell::new([Gate::EMPTY; VECTORS]));
 
 /// `lidt` に渡す形式。
 #[repr(C, packed)]
@@ -116,9 +122,12 @@ pub fn init() {
         0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
         16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
     ];
-    let mut gates = entries.map(Gate::new);
+    let mut gates = [Gate::EMPTY; VECTORS];
+    gates[..EXCEPTIONS].copy_from_slice(&entries.map(Gate::new));
     // スタックが壊れていても処理に入れるように、専用のスタックに切り替える
     gates[DOUBLE_FAULT as usize].ist = gdt::DOUBLE_FAULT_IST;
+    gates[usize::from(TIMER_VECTOR)] = Gate::new(timer_entry);
+    gates[usize::from(SPURIOUS_VECTOR)] = Gate::new(spurious_entry);
     let pointer = IdtPointer {
         limit: (size_of::<Idt>() - 1) as u16,
         base: IDT.0.get().cast(),
@@ -210,4 +219,66 @@ extern "win64" fn handle_exception(frame: &ExceptionFrame) -> ! {
     // 1回の println! にまとめ、画面に出す前にすべての行をシリアルに出す
     println!("{}", Report { frame, address });
     halt()
+}
+
+/// タイマー割り込みの入口。元の処理に戻るので、Rust の関数が書き換えてよいレジスタを保存する。
+/// このターゲットは SSE を使わないので、XMM レジスタは保存しない。
+#[unsafe(naked)]
+extern "C" fn timer_entry() {
+    naked_asm!(
+        "push rax",
+        "push rcx",
+        "push rdx",
+        "push r8",
+        "push r9",
+        "push r10",
+        "push r11",
+        "push rbp",
+        "cld",
+        // 呼び出し規約に合わせ、スタックを16バイト境界に揃えて32バイト空ける。
+        // RBP は呼び出し先で保存されるので、元の RSP を入れておく
+        "mov rbp, rsp",
+        "and rsp, -16",
+        "sub rsp, 32",
+        "call {handler}",
+        "mov rsp, rbp",
+        "pop rbp",
+        "pop r11",
+        "pop r10",
+        "pop r9",
+        "pop r8",
+        "pop rdx",
+        "pop rcx",
+        "pop rax",
+        "iretq",
+        handler = sym handle_timer,
+    )
+}
+
+/// 通常の処理の出力の途中にも入るので、ここでは出力しない（画面に出ない行ができるため）。
+extern "win64" fn handle_timer() {
+    timer::tick();
+    apic::end_of_interrupt();
+}
+
+/// スプリアス割り込みの入口。EOI を送らずに戻る。
+#[unsafe(naked)]
+extern "C" fn spurious_entry() {
+    naked_asm!("iretq")
+}
+
+/// `ready` が true を返すまで、割り込みを待って CPU を休ませる。割り込みを許可して戻る。
+pub fn wait_until(ready: impl Fn() -> bool) {
+    loop {
+        // SAFETY: 割り込みを禁止するだけである。確かめてから hlt までの間に割り込みが入り、
+        // 次の割り込みまで気づかなくなるのを防ぐ。
+        unsafe { asm!("cli", options(nostack)) };
+        if ready() {
+            // SAFETY: 使う割り込みの入口は init で登録してある。
+            unsafe { asm!("sti", options(nostack)) };
+            return;
+        }
+        // SAFETY: 上と同じ。sti の直後の1命令の間は割り込みが入らないので、必ず hlt で待てる。
+        unsafe { asm!("sti", "hlt", options(nostack)) };
+    }
 }

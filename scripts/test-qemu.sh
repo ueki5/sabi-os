@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU を画面なしで起動し、起動・GDT と TSS・描画・スクロール・パニック処理・CPU 例外の表示を確かめる。
+# QEMU を画面なしで起動し、起動・GDT と TSS・描画・スクロール・タイマー・パニック処理・CPU 例外の表示を確かめる。
 # 結果のログと画面は target/qemu-test/ に残る。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -50,7 +50,7 @@ finish() {
 }
 
 # finish_halted: 再起動せず、CPU が hlt で停止していることを確かめて終わらせる。
-# 画面の文字は $dir/screen.txt に残す
+# 画面の文字は $dir/screen.txt、右上の秒数は $dir/uptime.txt に残す
 finish_halted() {
   # 再起動すると -no-reboot で QEMU が終了するので、生き続けていれば停止できている
   sleep 2
@@ -58,7 +58,7 @@ finish_halted() {
   finish "screendump $dir/screen.ppm" "info registers"
   grep -q "HLT=1" "$dir/qemu.log" || fail "CPU が停止していない"
   # 背景と矩形を照合し、画面の文字を読み取る
-  python3 scripts/check-screen.py "$dir/screen.ppm" >"$dir/screen.txt" || fail "画面が期待と違う"
+  python3 scripts/check-screen.py "$dir/screen.ppm" "$dir/uptime.txt" >"$dir/screen.txt" || fail "画面が期待と違う"
 }
 
 # expect <文字列>: シリアルにその文字列が出ていることを確かめる
@@ -82,6 +82,22 @@ for want in "CS =0008" "DS =0010" "ES =0010" "SS =0010" "FS =0000" "GS =0000" \
 done
 echo "GDT と TSS: OK"
 expect_screen "boot ok"
+grep -Eq '^uptime: [1-9][0-9]* s$' "$dir/uptime.txt" || fail "右上の秒数が進んでいない（$(cat "$dir/uptime.txt")）"
+cat "$dir/uptime.txt"
+
+echo "== タイマー"
+cargo build --features timer-test
+boot timer "timer-test 1"
+start=$(date +%s%N)
+for _ in $(seq 100); do
+  ! grep -q "timer-test 6" "$dir/serial.log" || break
+  sleep 0.1
+done
+elapsed=$((($(date +%s%N) - start) / 1000000))
+# 5秒分を QEMU の外の時計で測る
+{ [ "$elapsed" -ge 4000 ] && [ "$elapsed" -le 6000 ]; } || fail "5秒分に $elapsed ミリ秒かかった"
+finish_halted
+echo "5秒分: $elapsed ミリ秒"
 
 echo "== スクロール"
 cargo build --features scroll-test
@@ -90,7 +106,7 @@ finish_halted
 # 出した行（src/main.rs と揃える）のうち、画面に残るのは末尾の「行数 - 1」行で、一番下は空行になる
 rows=$(wc -l <"$dir/screen.txt")
 {
-  grep "^framebuffer: " "$dir/serial.log" | tr -d '\r'
+  grep -E "^(framebuffer|timer): " "$dir/serial.log" | tr -d '\r'
   echo "boot ok"
   seq -f "scroll-test %g" 0 39
 } >"$dir/printed.txt"
