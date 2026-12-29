@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""QEMU の screendump（PPM）の背景・矩形・見出しを照合し、文字出力の範囲を読み取って標準出力に出す。
+"""QEMU の screendump（PPM）の背景・矩形・見出しを照合し、文字を読み取る。
 
+文字出力の範囲は標準出力に、右上の秒数は <uptime.txt> に出す。
 文字は、フォントの 8x8 の形と画素がすべて一致するものだけを認める。合わなければ失敗する。
 
-使い方: check-screen.py <screen.ppm>
+使い方: check-screen.py <screen.ppm> <uptime.txt>
 """
 
 import json
@@ -20,6 +21,7 @@ SCALE = 2
 CELL_WIDTH, CELL_HEIGHT = 16, 20
 TOP, MARGIN = 160, 40
 MAX_COLUMNS, MAX_ROWS = 240, 100
+UPTIME_COLUMNS, UPTIME_Y = 20, 50
 
 
 def load_font():
@@ -82,19 +84,24 @@ def main():
         glyphs[b"".join(lines)] = chr(code)
     assert len(glyphs) == 0x7F - 0x20, "形の同じ文字がある"
 
-    columns = min((width - MARGIN * 2) // CELL_WIDTH, MAX_COLUMNS)
-    rows = min((height - TOP) // CELL_HEIGHT, MAX_ROWS)
-    for row in range(rows):
+    def read_line(left, y, columns):
         text = ""
-        for column in range(columns):
-            x, y = MARGIN + column * CELL_WIDTH, TOP + row * CELL_HEIGHT
+        for x in range(left, left + columns * CELL_WIDTH, CELL_WIDTH):
             cell = b"".join(
                 pixels[(py * width + x) * 3 : (py * width + x + CELL_WIDTH) * 3]
                 for py in range(y, y + CELL_HEIGHT)
             )
-            assert cell in glyphs, f"{row} 行 {column} 桁の文字の形が違う"
+            assert cell in glyphs, f"({x}, {y}) の文字の形が違う"
             text += glyphs[cell]
-        print(text.rstrip())
+        return text.rstrip()
+
+    uptime = read_line(width - MARGIN - UPTIME_COLUMNS * CELL_WIDTH, UPTIME_Y, UPTIME_COLUMNS)
+    pathlib.Path(sys.argv[2]).write_text(uptime + "\n")
+
+    columns = min((width - MARGIN * 2) // CELL_WIDTH, MAX_COLUMNS)
+    rows = min((height - TOP) // CELL_HEIGHT, MAX_ROWS)
+    for row in range(rows):
+        print(read_line(MARGIN, TOP + row * CELL_HEIGHT, columns))
 
 
 main()

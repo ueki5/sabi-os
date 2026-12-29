@@ -15,6 +15,8 @@ bench = false
 [features]
 # 描画の後に、画面に収まらない行数を出す（scripts/test-qemu.sh がスクロールの検証に使う）
 scroll-test = []
+# 1秒ごとに秒数をシリアルに出す（scripts/test-qemu.sh がタイマーの検証に使う）
+timer-test = []
 # 描画の後にわざとパニックする（scripts/test-qemu.sh がパニック処理の検証に使う）
 panic-test = []
 # 描画の後にわざと CPU 例外を起こす（ud: 未定義命令、pf: ページフォルト、df: ダブルフォルト）
